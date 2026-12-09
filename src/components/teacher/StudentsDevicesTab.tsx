@@ -5,6 +5,7 @@ import {
   Edit3,
   Eye,
   EyeOff,
+  FileSpreadsheet,
   KeyRound,
   Lock,
   Plus,
@@ -15,6 +16,7 @@ import {
   Upload,
   UserPlus,
   Volume2,
+  X,
 } from 'lucide-react';
 import {
   PIN_REGEX,
@@ -25,11 +27,12 @@ import {
 } from '../../types/models';
 import {
   ParsedBulkStudent,
+  downloadSampleExcelTemplate,
   maskDeviceId,
   minutesToTimeInput,
   parseBulkStudentsText,
+  parseExcelFileToStudents,
   timeInputToMinutes,
-  triggerCsvDownload,
 } from '../../utils/time';
 import { playSingleBanAlarmBurst, requestNotificationPermission } from '../../utils/audio';
 
@@ -86,7 +89,10 @@ export const StudentsDevicesTab: React.FC<StudentsDevicesTabProps> = ({
   const [parentWhatsapp, setParentWhatsapp] = useState('');
   const [savingSingle, setSavingSingle] = useState(false);
 
-  // Bulk import state
+  // Bulk import state (Excel .xlsx/.xls + copy-paste fallback)
+  const [excelRows, setExcelRows] = useState<ParsedBulkStudent[]>([]);
+  const [excelFileName, setExcelFileName] = useState<string | null>(null);
+  const [parsingExcel, setParsingExcel] = useState(false);
   const [bulkText, setBulkText] = useState('');
   const [uploadingBulk, setUploadingBulk] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -115,10 +121,10 @@ export const StudentsDevicesTab: React.FC<StudentsDevicesTabProps> = ({
   const [staffRole, setStaffRole] = useState<'teacher' | 'admin'>('teacher');
   const [savingStaff, setSavingStaff] = useState(false);
 
-  const parsedBulkRows = useMemo(
-    () => parseBulkStudentsText(bulkText, sanitizeAdmissionNo),
-    [bulkText]
-  );
+  const parsedBulkRows = useMemo(() => {
+    if (excelFileName) return excelRows;
+    return parseBulkStudentsText(bulkText, sanitizeAdmissionNo);
+  }, [excelFileName, excelRows, bulkText]);
 
   const filteredDevices = useMemo(() => {
     const q = deviceSearch.trim().toLowerCase();
@@ -171,27 +177,45 @@ export const StudentsDevicesTab: React.FC<StudentsDevicesTabProps> = ({
     }
   };
 
-  const handleDownloadSampleCsv = () => {
-    const sample = [
-      'Admission No,Student Name,Class / Batch,Box No,Parent WhatsApp',
-      'ADM-2026-01,Muhammed Safwan,BSc CS S4,B-01,919876543210',
-      'ADM-2026-02,Fathima Nida,BCom S2,B-02,919876543211',
-      'ADM-2026-03,Arjun Krishna,BA English S6,B-03,919876543212',
-    ].join('\n');
-    triggerCsvDownload('college_students_sample.csv', sample);
+  const handleDownloadSampleExcel = () => {
+    downloadSampleExcelTemplate();
+    onNotify('info', 'Excel Template Downloaded', 'Fill college_students_template.xlsx and upload it back.');
   };
 
-  const handleCsvFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleClearExcelFile = () => {
+    setExcelFileName(null);
+    setExcelRows([]);
+  };
+
+  const handleExcelFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setBulkText(reader.result);
-      }
-    };
-    reader.readAsText(file);
     e.target.value = '';
+    if (!file) return;
+
+    setParsingExcel(true);
+    try {
+      const rows = await parseExcelFileToStudents(file, sanitizeAdmissionNo);
+      if (rows.length === 0) {
+        onNotify(
+          'error',
+          'No valid student rows found',
+          'Check that your Excel file has Admission No and Student Name columns.'
+        );
+        return;
+      }
+      setExcelFileName(file.name);
+      setExcelRows(rows);
+      setBulkText('');
+      onNotify('success', `Loaded ${rows.length} students from ${file.name}`);
+    } catch {
+      onNotify(
+        'error',
+        'Could not read Excel file',
+        'Please upload a valid .xlsx, .xls, or .csv spreadsheet.'
+      );
+    } finally {
+      setParsingExcel(false);
+    }
   };
 
   const handleBulkSubmit = async () => {
@@ -200,6 +224,8 @@ export const StudentsDevicesTab: React.FC<StudentsDevicesTabProps> = ({
     try {
       await onBulkUpload(parsedBulkRows);
       setBulkText('');
+      setExcelFileName(null);
+      setExcelRows([]);
     } finally {
       setUploadingBulk(false);
     }
@@ -376,55 +402,122 @@ export const StudentsDevicesTab: React.FC<StudentsDevicesTabProps> = ({
           </button>
         </form>
 
-        {/* Bulk Add Students (CSV + Excel/Sheets Paste) */}
+        {/* Bulk Add Students via Excel (.xlsx / .xls) + Copy-Paste */}
         <div className="lg:col-span-6 bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-4">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <h2 className="text-base font-bold text-slate-900">
-                Bulk Add Students / ഒന്നിച്ചു ചേർക്കുക
+              <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                <FileSpreadsheet className="w-4 h-4 text-emerald-700" />
+                Bulk Add Students (Excel) / എക്സൽ വഴി ചേർക്കുക
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
-                Upload a CSV or copy-paste directly from Excel / Google Sheets (header auto-skipped).
+                Upload an Excel file (.xlsx / .xls) or paste rows directly from Excel / Google Sheets.
               </p>
             </div>
             <button
               type="button"
-              onClick={handleDownloadSampleCsv}
-              className="min-h-[38px] px-3 py-1.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5 whitespace-nowrap"
+              onClick={handleDownloadSampleExcel}
+              className="min-h-[38px] px-3 py-1.5 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-xs font-semibold text-emerald-900 inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
             >
               <Download className="w-3.5 h-3.5" />
-              Sample CSV
+              Excel Template (.xlsx)
             </button>
           </div>
 
-          <div className="flex items-center gap-2">
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept=".csv,.txt"
-              onChange={handleCsvFileChange}
-              className="hidden"
-            />
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".xlsx,.xls,.csv"
+            onChange={(e) => void handleExcelFileChange(e)}
+            className="hidden"
+          />
+
+          {/* Primary Excel Drop/Upload Area */}
+          {!excelFileName ? (
             <button
               type="button"
+              disabled={parsingExcel}
               onClick={() => fileInputRef.current?.click()}
-              className="min-h-[40px] px-3.5 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 inline-flex items-center gap-2"
+              className="w-full min-h-[96px] px-4 py-5 rounded-xl border-2 border-dashed border-slate-300 hover:border-teal-600 hover:bg-teal-50/30 flex flex-col items-center justify-center gap-1.5 text-center transition-colors"
             >
-              <Upload className="w-4 h-4" />
-              Choose .CSV File
+              <Upload className="w-5 h-5 text-teal-700" />
+              <span className="text-sm font-semibold text-slate-900">
+                {parsingExcel
+                  ? 'Reading Excel file...'
+                  : 'Choose Excel File (.xlsx / .xls) / എക്സൽ ഫയൽ തിരഞ്ഞെടുക്കുക'}
+              </span>
+              <span className="text-xs text-slate-500">
+                Columns: Admission No, Student Name, Class / Batch, Box No, Parent WhatsApp
+              </span>
             </button>
-            <span className="text-xs text-slate-500">
-              Columns: Adm No, Name, Class, Box No, Parent WhatsApp
-            </span>
-          </div>
+          ) : (
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50/40 p-3.5 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <FileSpreadsheet className="w-4 h-4 text-emerald-700 shrink-0" />
+                  <span className="text-xs font-semibold text-slate-900 truncate">
+                    {excelFileName}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleClearExcelFile}
+                  className="text-xs font-semibold text-slate-600 hover:text-red-700 inline-flex items-center gap-1 shrink-0"
+                >
+                  <X className="w-3.5 h-3.5" />
+                  Remove
+                </button>
+              </div>
 
-          <textarea
-            rows={5}
-            value={bulkText}
-            onChange={(e) => setBulkText(e.target.value)}
-            placeholder={'Paste Excel / Google Sheets rows here...\nADM101\tStudent Name\tBSc S4\tB-01\t919876543210'}
-            className="w-full p-3 rounded-xl border border-slate-200 text-xs font-mono-tabular text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-teal-600"
-          />
+              <div className="overflow-x-auto bg-white border border-slate-200 rounded-lg">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-50 text-slate-500 border-b border-slate-200">
+                    <tr>
+                      <th className="py-1.5 px-2.5 font-medium">Adm No</th>
+                      <th className="py-1.5 px-2.5 font-medium">Name</th>
+                      <th className="py-1.5 px-2.5 font-medium">Class</th>
+                      <th className="py-1.5 px-2.5 font-medium">Box</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {excelRows.slice(0, 4).map((r) => (
+                      <tr key={r.admissionNo}>
+                        <td className="py-1.5 px-2.5 font-mono-tabular text-slate-800">
+                          {r.admissionNo}
+                        </td>
+                        <td className="py-1.5 px-2.5 text-slate-900 font-medium">{r.name}</td>
+                        <td className="py-1.5 px-2.5 text-slate-600">{r.classBatch || '—'}</td>
+                        <td className="py-1.5 px-2.5 font-mono-tabular text-slate-700">
+                          {r.boxNo || '—'}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                {excelRows.length > 4 && (
+                  <p className="text-[11px] text-slate-500 px-2.5 py-1.5 border-t border-slate-100">
+                    + {excelRows.length - 4} more students ready to upload
+                  </p>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Optional Direct Paste from Excel / Sheets */}
+          {!excelFileName && (
+            <div className="space-y-1.5">
+              <label className="block text-[11px] font-medium text-slate-500">
+                Or paste rows directly from Excel / Google Sheets:
+              </label>
+              <textarea
+                rows={3}
+                value={bulkText}
+                onChange={(e) => setBulkText(e.target.value)}
+                placeholder={'ADM101\tStudent Name\tBSc S4\tB-01\t919876543210'}
+                className="w-full p-3 rounded-xl border border-slate-200 text-xs font-mono-tabular text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-teal-600"
+              />
+            </div>
+          )}
 
           <div className="flex items-center justify-between gap-3">
             <p className="text-xs font-semibold text-slate-700 font-mono-tabular">
@@ -436,7 +529,7 @@ export const StudentsDevicesTab: React.FC<StudentsDevicesTabProps> = ({
               onClick={() => void handleBulkSubmit()}
               className="min-h-[44px] px-5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap disabled:opacity-45"
             >
-              {uploadingBulk ? 'Uploading...' : 'Upload All Students'}
+              {uploadingBulk ? 'Uploading...' : 'Upload All Students / എല്ലാം ചേർക്കുക'}
             </button>
           </div>
         </div>

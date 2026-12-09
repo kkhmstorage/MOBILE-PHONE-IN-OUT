@@ -1,3 +1,4 @@
+import * as XLSX from 'xlsx';
 import { StudentRecord } from '../types/models';
 
 const DEVICE_ID_KEY = 'campus_phone_device_id_v1';
@@ -231,4 +232,111 @@ export function triggerCsvDownload(filename: string, csvContent: string): void {
   link.click();
   document.body.removeChild(link);
   URL.revokeObjectURL(url);
+}
+
+/**
+ * Generates and downloads a formatted Excel (.xlsx) template for bulk student import.
+ */
+export function downloadSampleExcelTemplate(): void {
+  const rows = [
+    ['Admission No', 'Student Name', 'Class / Batch', 'Box No', 'Parent WhatsApp'],
+    ['ADM-2026-01', 'Muhammed Safwan', 'BSc CS S4', 'B-01', '919876543210'],
+    ['ADM-2026-02', 'Fathima Nida', 'BCom S2', 'B-02', '919876543211'],
+    ['ADM-2026-03', 'Arjun Krishna', 'BA English S6', 'B-03', '919876543212'],
+  ];
+
+  const worksheet = XLSX.utils.aoa_to_sheet(rows);
+  worksheet['!cols'] = [
+    { wch: 18 },
+    { wch: 24 },
+    { wch: 18 },
+    { wch: 12 },
+    { wch: 18 },
+  ];
+
+  const workbook = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(workbook, worksheet, 'Students');
+  XLSX.writeFile(workbook, 'college_students_template.xlsx');
+}
+
+/**
+ * Parses an uploaded Excel (.xlsx / .xls) or CSV file into normalized student rows.
+ * Automatically detects column order from header labels or falls back to columns 0..4.
+ */
+export async function parseExcelFileToStudents(
+  file: File,
+  sanitizeAdm: (s: string) => string
+): Promise<ParsedBulkStudent[]> {
+  const buffer = await file.arrayBuffer();
+  const workbook = XLSX.read(buffer, { type: 'array' });
+  const firstSheetName = workbook.SheetNames[0];
+  if (!firstSheetName) return [];
+
+  const sheet = workbook.Sheets[firstSheetName];
+  const matrix = XLSX.utils.sheet_to_json<unknown[]>(sheet, {
+    header: 1,
+    defval: '',
+    raw: false,
+  });
+
+  if (matrix.length === 0) return [];
+
+  const firstRow = matrix[0].map((cell) => String(cell ?? '').trim().toLowerCase());
+  const looksLikeHeader = firstRow.some(
+    (h) =>
+      h.includes('admission') ||
+      h.includes('adm') ||
+      h.includes('name') ||
+      h.includes('box') ||
+      h.includes('slot') ||
+      h.includes('whatsapp') ||
+      h.includes('phone')
+  );
+
+  let admIdx = 0;
+  let nameIdx = 1;
+  let classIdx = 2;
+  let boxIdx = 3;
+  let phoneIdx = 4;
+
+  if (looksLikeHeader) {
+    const findCol = (keywords: string[], fallback: number) => {
+      const idx = firstRow.findIndex((h) => keywords.some((k) => h.includes(k)));
+      return idx >= 0 ? idx : fallback;
+    };
+    admIdx = findCol(['admission', 'adm', 'reg', 'roll', 'id'], 0);
+    nameIdx = findCol(['student', 'name'], 1);
+    classIdx = findCol(['class', 'batch', 'dept', 'course', 'sem'], 2);
+    boxIdx = findCol(['box', 'slot', 'locker', 'rack'], 3);
+    phoneIdx = findCol(['whatsapp', 'parent', 'phone', 'mobile', 'contact'], 4);
+  }
+
+  const startRow = looksLikeHeader ? 1 : 0;
+  const results: ParsedBulkStudent[] = [];
+  const seen = new Set<string>();
+
+  for (let i = startRow; i < matrix.length; i++) {
+    const row = matrix[i];
+    if (!row || row.length < 2) continue;
+
+    const rawAdm = String(row[admIdx] ?? '').trim();
+    const rawName = String(row[nameIdx] ?? '').trim();
+    const admissionNo = sanitizeAdm(rawAdm);
+    const name = rawName.slice(0, 120);
+    if (!admissionNo || !name) continue;
+    if (seen.has(admissionNo)) continue;
+    seen.add(admissionNo);
+
+    results.push({
+      admissionNo,
+      name,
+      classBatch: String(row[classIdx] ?? '').trim().slice(0, 60),
+      boxNo: String(row[boxIdx] ?? '').trim().slice(0, 30),
+      parentWhatsapp: String(row[phoneIdx] ?? '')
+        .replace(/[^0-9+]/g, '')
+        .slice(0, 25),
+    });
+  }
+
+  return results;
 }
