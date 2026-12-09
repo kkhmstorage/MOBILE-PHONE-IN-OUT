@@ -1,0 +1,587 @@
+{
+  "entities": {
+    "AdminConfig": {
+      "title": "AdminConfig",
+      "description": "Protected Teacher/Admin PIN settings stored privately for staff verification.",
+      "type": "object",
+      "properties": {
+        "adminPin": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 8,
+          "pattern": "^[0-9]{4,8}$",
+          "description": "Numeric 4 to 8 digit PIN protecting the Teacher/Admin portal."
+        },
+        "updatedBy": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "UID of the admin who last updated the PIN."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last update."
+        }
+      },
+      "required": ["adminPin", "updatedBy", "updatedAt"]
+    },
+    "PublicSchedule": {
+      "title": "PublicSchedule",
+      "description": "College mobile phone regular allowed hours (default 3:30 PM to 5:15 PM) visible to both teachers and students.",
+      "type": "object",
+      "properties": {
+        "allowedStartMinutes": {
+          "type": "number",
+          "description": "Start of regular phone window in minutes from midnight (default 930 = 15:30)."
+        },
+        "allowedEndMinutes": {
+          "type": "number",
+          "description": "End of regular phone window in minutes from midnight (default 1035 = 17:15)."
+        },
+        "collegeName": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Institution display name."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last update."
+        }
+      },
+      "required": ["allowedStartMinutes", "allowedEndMinutes", "collegeName", "updatedAt"]
+    },
+    "TeacherRole": {
+      "title": "TeacherRole",
+      "description": "Authorized teacher or warden account allowed to manage permissions, bans, and QR sessions.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin", "teacher"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "name", "role", "createdAt"]
+    },
+    "Student": {
+      "title": "Student",
+      "description": "Student mobile phone tracking record with device binding and active permission/ban snapshot (zero PII).",
+      "type": "object",
+      "properties": {
+        "admissionNo": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "classBatch": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "boxNo": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "status": {
+          "type": "string",
+          "enum": ["IN", "OUT"]
+        },
+        "boundDeviceId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "boundDeviceOs": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "boundUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "lastActionAt": {
+          "type": "number"
+        },
+        "activePermId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "activePermFrom": {
+          "type": "number"
+        },
+        "activePermUntil": {
+          "type": "number"
+        },
+        "activePermBy": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "activePermReason": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "activeBanId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "activeBanFrom": {
+          "type": "number"
+        },
+        "activeBanUntil": {
+          "type": "number"
+        },
+        "activeBanBy": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "activeBanReason": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "admissionNo",
+        "name",
+        "classBatch",
+        "boxNo",
+        "status",
+        "boundDeviceId",
+        "boundDeviceOs",
+        "boundUid",
+        "lastActionAt",
+        "activePermId",
+        "activePermFrom",
+        "activePermUntil",
+        "activePermBy",
+        "activePermReason",
+        "activeBanId",
+        "activeBanFrom",
+        "activeBanUntil",
+        "activeBanBy",
+        "activeBanReason",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StudentContact": {
+      "title": "StudentContact",
+      "description": "PII-isolated parent WhatsApp contact information restricted strictly to teachers and admins.",
+      "type": "object",
+      "properties": {
+        "admissionNo": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "parentWhatsapp": {
+          "type": "string",
+          "maxLength": 25
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["admissionNo", "parentWhatsapp", "updatedAt"]
+    },
+    "ActiveQr": {
+      "title": "ActiveQr",
+      "description": "Live single-use rotating QR code session managed by the phone-handling teacher.",
+      "type": "object",
+      "properties": {
+        "token": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 64,
+          "pattern": "^[A-Z0-9\\-]+$"
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["AUTO", "FORCE_IN", "FORCE_OUT"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["ACTIVE", "PAUSED", "USED"]
+        },
+        "expiresAt": {
+          "type": "number"
+        },
+        "usedByAdmissionNo": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "usedByName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "usedByBoxNo": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "usedAction": {
+          "type": "string",
+          "enum": ["", "IN", "OUT"]
+        },
+        "usedNote": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "token",
+        "mode",
+        "status",
+        "expiresAt",
+        "usedByAdmissionNo",
+        "usedByName",
+        "usedByBoxNo",
+        "usedAction",
+        "usedNote",
+        "updatedAt"
+      ]
+    },
+    "SpecialPermission": {
+      "title": "SpecialPermission",
+      "description": "Teacher-approved special time window allowing a student to collect their phone outside regular hours.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "admissionNo": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "studentName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "boxNo": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "grantedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "grantedByUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "validFrom": {
+          "type": "number"
+        },
+        "validUntil": {
+          "type": "number"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["ACTIVE", "REVOKED"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "admissionNo",
+        "studentName",
+        "boxNo",
+        "grantedBy",
+        "grantedByUid",
+        "reason",
+        "validFrom",
+        "validUntil",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PhoneBan": {
+      "title": "PhoneBan",
+      "description": "Strict disciplinary phone ban restricting a student from taking their phone OUT during the ban period.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "admissionNo": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "studentName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "boxNo": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "bannedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "bannedByUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "bannedFrom": {
+          "type": "number"
+        },
+        "bannedUntil": {
+          "type": "number"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["ACTIVE", "LIFTED"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "admissionNo",
+        "studentName",
+        "boxNo",
+        "bannedBy",
+        "bannedByUid",
+        "reason",
+        "bannedFrom",
+        "bannedUntil",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "BanAlert": {
+      "title": "BanAlert",
+      "description": "Live alarm event raised when a banned student attempts to take their phone OUT.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "admissionNo": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "studentName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "boxNo": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "banReason": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "bannedBy": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "bannedUntil": {
+          "type": "number"
+        },
+        "source": {
+          "type": "string",
+          "enum": ["QR_SCAN", "MANUAL_OUT"]
+        },
+        "acknowledged": {
+          "type": "boolean"
+        },
+        "triggeredByUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "admissionNo",
+        "studentName",
+        "boxNo",
+        "banReason",
+        "bannedBy",
+        "bannedUntil",
+        "source",
+        "acknowledged",
+        "triggeredByUid",
+        "createdAt"
+      ]
+    },
+    "PhoneLog": {
+      "title": "PhoneLog",
+      "description": "Chronological security and movement log of IN, OUT, BLOCKED, and BAN_ALARM events.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "admissionNo": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "studentName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "boxNo": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "action": {
+          "type": "string",
+          "enum": ["IN", "OUT", "BLOCKED", "BAN_ALARM"]
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "deviceId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "actorUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "studentUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "admissionNo",
+        "studentName",
+        "boxNo",
+        "action",
+        "note",
+        "deviceId",
+        "actorUid",
+        "studentUid",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/settings/config": {
+      "schema": { "$ref": "#/entities/AdminConfig" },
+      "description": "Protected Teacher/Admin numeric PIN configuration."
+    },
+    "/settings/public_schedule": {
+      "schema": { "$ref": "#/entities/PublicSchedule" },
+      "description": "Publicly readable college regular phone hours (3:30 PM - 5:15 PM)."
+    },
+    "/teachers/{uid}": {
+      "schema": { "$ref": "#/entities/TeacherRole" },
+      "description": "Authorized teacher and warden accounts."
+    },
+    "/students/{admissionNo}": {
+      "schema": { "$ref": "#/entities/Student" },
+      "description": "Student mobile phone tracking records without PII."
+    },
+    "/student_contacts/{admissionNo}": {
+      "schema": { "$ref": "#/entities/StudentContact" },
+      "description": "PII-isolated parent WhatsApp contact records accessible only to teachers/admins."
+    },
+    "/active_qr/current": {
+      "schema": { "$ref": "#/entities/ActiveQr" },
+      "description": "Live single-use rotating QR code document."
+    },
+    "/permissions/{permissionId}": {
+      "schema": { "$ref": "#/entities/SpecialPermission" },
+      "description": "Teacher-approved special permissions for phone access outside regular hours."
+    },
+    "/bans/{banId}": {
+      "schema": { "$ref": "#/entities/PhoneBan" },
+      "description": "Disciplinary phone ban records with start and expiry windows."
+    },
+    "/ban_alerts/{alertId}": {
+      "schema": { "$ref": "#/entities/BanAlert" },
+      "description": "Real-time ban violation alarms streamed to the Teacher Portal."
+    },
+    "/logs/{logId}": {
+      "schema": { "$ref": "#/entities/PhoneLog" },
+      "description": "Audit logs of IN, OUT, BLOCKED, and BAN_ALARM events."
+    }
+  }
+}

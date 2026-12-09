@@ -1,0 +1,6 @@
+{
+  "name": "CampusPhone Vault — College Mobile IN & OUT Register",
+  "description": "Real-time College Mobile Phone IN & OUT Register with rotating QR codes, teacher special permissions outside 3:30–5:15 PM, strict phone ban enforcement with live alarms, and anti-proxy device locking.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

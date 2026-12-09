@@ -1,0 +1,442 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net: Deny all access by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // Global Hardened Primitives
+    // =========================================================================
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'kkhmstorage@gmail.com' ||
+        (exists(/databases/$(database)/documents/teachers/$(request.auth.uid)) &&
+         get(/databases/$(database)/documents/teachers/$(request.auth.uid)).data.role == 'admin')
+      );
+    }
+
+    function isTeacherOrAdmin() {
+      return isAdmin() || (
+        isVerifiedUser() &&
+        exists(/databases/$(database)/documents/teachers/$(request.auth.uid))
+      );
+    }
+
+    function isCurrentlyBanned(studentData) {
+      return studentData.activeBanUntil is number &&
+        studentData.activeBanFrom is number &&
+        studentData.activeBanUntil > 0 &&
+        request.time.toMillis() >= studentData.activeBanFrom &&
+        request.time.toMillis() <= studentData.activeBanUntil;
+    }
+
+    // =========================================================================
+    // Entity Validation Blueprints (Synchronized with firebase-blueprint.json)
+    // =========================================================================
+
+    function isValidAdminConfig(data) {
+      return data.keys().hasAll(['adminPin', 'updatedBy', 'updatedAt']) &&
+        data.keys().hasOnly(['adminPin', 'updatedBy', 'updatedAt']) &&
+        data.adminPin is string && data.adminPin.size() >= 4 && data.adminPin.size() <= 8 &&
+        data.adminPin.matches('^[0-9]{4,8}$') &&
+        data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128 &&
+        data.updatedBy == request.auth.uid &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPublicSchedule(data) {
+      return data.keys().hasAll(['allowedStartMinutes', 'allowedEndMinutes', 'collegeName', 'updatedAt']) &&
+        data.keys().hasOnly(['allowedStartMinutes', 'allowedEndMinutes', 'collegeName', 'updatedAt']) &&
+        data.allowedStartMinutes is number && data.allowedStartMinutes >= 0 && data.allowedStartMinutes <= 1439 &&
+        data.allowedEndMinutes is number && data.allowedEndMinutes >= 0 && data.allowedEndMinutes <= 1439 &&
+        data.allowedEndMinutes > data.allowedStartMinutes &&
+        data.collegeName is string && data.collegeName.size() >= 1 && data.collegeName.size() <= 120 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidTeacherRole(data) {
+      return data.keys().hasAll(['uid', 'name', 'role', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'name', 'role', 'createdAt']) &&
+        data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+        data.uid.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+        data.role in ['admin', 'teacher'] &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidStudent(data) {
+      return data.keys().hasAll([
+          'admissionNo', 'name', 'classBatch', 'boxNo', 'status',
+          'boundDeviceId', 'boundDeviceOs', 'boundUid', 'lastActionAt',
+          'activePermId', 'activePermFrom', 'activePermUntil', 'activePermBy', 'activePermReason',
+          'activeBanId', 'activeBanFrom', 'activeBanUntil', 'activeBanBy', 'activeBanReason',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'admissionNo', 'name', 'classBatch', 'boxNo', 'status',
+          'boundDeviceId', 'boundDeviceOs', 'boundUid', 'lastActionAt',
+          'activePermId', 'activePermFrom', 'activePermUntil', 'activePermBy', 'activePermReason',
+          'activeBanId', 'activeBanFrom', 'activeBanUntil', 'activeBanBy', 'activeBanReason',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.admissionNo is string && data.admissionNo.size() >= 1 && data.admissionNo.size() <= 40 &&
+        data.admissionNo.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        data.classBatch is string && data.classBatch.size() <= 60 &&
+        data.boxNo is string && data.boxNo.size() <= 30 &&
+        data.status in ['IN', 'OUT'] &&
+        data.boundDeviceId is string && data.boundDeviceId.size() <= 64 &&
+        data.boundDeviceOs is string && data.boundDeviceOs.size() <= 80 &&
+        data.boundUid is string && data.boundUid.size() <= 128 &&
+        data.lastActionAt is number && data.lastActionAt >= 0 &&
+        data.activePermId is string && data.activePermId.size() <= 64 &&
+        data.activePermFrom is number && data.activePermFrom >= 0 &&
+        data.activePermUntil is number && data.activePermUntil >= 0 &&
+        data.activePermBy is string && data.activePermBy.size() <= 100 &&
+        data.activePermReason is string && data.activePermReason.size() <= 200 &&
+        data.activeBanId is string && data.activeBanId.size() <= 64 &&
+        data.activeBanFrom is number && data.activeBanFrom >= 0 &&
+        data.activeBanUntil is number && data.activeBanUntil >= 0 &&
+        data.activeBanBy is string && data.activeBanBy.size() <= 100 &&
+        data.activeBanReason is string && data.activeBanReason.size() <= 200 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidStudentContact(data) {
+      return data.keys().hasAll(['admissionNo', 'parentWhatsapp', 'updatedAt']) &&
+        data.keys().hasOnly(['admissionNo', 'parentWhatsapp', 'updatedAt']) &&
+        data.admissionNo is string && data.admissionNo.size() >= 1 && data.admissionNo.size() <= 40 &&
+        data.admissionNo.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.parentWhatsapp is string && data.parentWhatsapp.size() <= 25 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidActiveQr(data) {
+      return data.keys().hasAll([
+          'token', 'mode', 'status', 'expiresAt',
+          'usedByAdmissionNo', 'usedByName', 'usedByBoxNo', 'usedAction', 'usedNote', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'token', 'mode', 'status', 'expiresAt',
+          'usedByAdmissionNo', 'usedByName', 'usedByBoxNo', 'usedAction', 'usedNote', 'updatedAt'
+        ]) &&
+        data.token is string && data.token.size() >= 6 && data.token.size() <= 64 &&
+        data.token.matches('^[A-Z0-9\\-]+$') &&
+        data.mode in ['AUTO', 'FORCE_IN', 'FORCE_OUT'] &&
+        data.status in ['ACTIVE', 'PAUSED', 'USED'] &&
+        data.expiresAt is number && data.expiresAt > 0 &&
+        data.usedByAdmissionNo is string && data.usedByAdmissionNo.size() <= 40 &&
+        data.usedByName is string && data.usedByName.size() <= 120 &&
+        data.usedByBoxNo is string && data.usedByBoxNo.size() <= 30 &&
+        data.usedAction in ['', 'IN', 'OUT'] &&
+        data.usedNote is string && data.usedNote.size() <= 240 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSpecialPermission(data) {
+      return data.keys().hasAll([
+          'id', 'admissionNo', 'studentName', 'boxNo', 'grantedBy', 'grantedByUid',
+          'reason', 'validFrom', 'validUntil', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'admissionNo', 'studentName', 'boxNo', 'grantedBy', 'grantedByUid',
+          'reason', 'validFrom', 'validUntil', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id is string && data.id.size() >= 1 && data.id.size() <= 64 &&
+        data.id.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.admissionNo is string && data.admissionNo.size() >= 1 && data.admissionNo.size() <= 40 &&
+        data.admissionNo.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 120 &&
+        data.boxNo is string && data.boxNo.size() <= 30 &&
+        data.grantedBy is string && data.grantedBy.size() >= 1 && data.grantedBy.size() <= 100 &&
+        data.grantedByUid is string && data.grantedByUid.size() >= 1 && data.grantedByUid.size() <= 128 &&
+        data.reason is string && data.reason.size() >= 1 && data.reason.size() <= 200 &&
+        data.validFrom is number && data.validFrom > 0 &&
+        data.validUntil is number && data.validUntil > data.validFrom &&
+        data.status in ['ACTIVE', 'REVOKED'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPhoneBan(data) {
+      return data.keys().hasAll([
+          'id', 'admissionNo', 'studentName', 'boxNo', 'bannedBy', 'bannedByUid',
+          'reason', 'bannedFrom', 'bannedUntil', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'admissionNo', 'studentName', 'boxNo', 'bannedBy', 'bannedByUid',
+          'reason', 'bannedFrom', 'bannedUntil', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id is string && data.id.size() >= 1 && data.id.size() <= 64 &&
+        data.id.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.admissionNo is string && data.admissionNo.size() >= 1 && data.admissionNo.size() <= 40 &&
+        data.admissionNo.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 120 &&
+        data.boxNo is string && data.boxNo.size() <= 30 &&
+        data.bannedBy is string && data.bannedBy.size() >= 1 && data.bannedBy.size() <= 100 &&
+        data.bannedByUid is string && data.bannedByUid.size() >= 1 && data.bannedByUid.size() <= 128 &&
+        data.reason is string && data.reason.size() >= 1 && data.reason.size() <= 200 &&
+        data.bannedFrom is number && data.bannedFrom > 0 &&
+        data.bannedUntil is number && data.bannedUntil > data.bannedFrom &&
+        data.status in ['ACTIVE', 'LIFTED'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidBanAlert(data) {
+      return data.keys().hasAll([
+          'id', 'admissionNo', 'studentName', 'boxNo', 'banReason', 'bannedBy',
+          'bannedUntil', 'source', 'acknowledged', 'triggeredByUid', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'admissionNo', 'studentName', 'boxNo', 'banReason', 'bannedBy',
+          'bannedUntil', 'source', 'acknowledged', 'triggeredByUid', 'createdAt'
+        ]) &&
+        data.id is string && data.id.size() >= 1 && data.id.size() <= 64 &&
+        data.id.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.admissionNo is string && data.admissionNo.size() >= 1 && data.admissionNo.size() <= 40 &&
+        data.admissionNo.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 120 &&
+        data.boxNo is string && data.boxNo.size() <= 30 &&
+        data.banReason is string && data.banReason.size() <= 200 &&
+        data.bannedBy is string && data.bannedBy.size() <= 100 &&
+        data.bannedUntil is number && data.bannedUntil > 0 &&
+        data.source in ['QR_SCAN', 'MANUAL_OUT'] &&
+        data.acknowledged is bool &&
+        data.triggeredByUid is string && data.triggeredByUid.size() >= 1 && data.triggeredByUid.size() <= 128 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidPhoneLog(data) {
+      return data.keys().hasAll([
+          'id', 'admissionNo', 'studentName', 'boxNo', 'action', 'note',
+          'deviceId', 'actorUid', 'studentUid', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'admissionNo', 'studentName', 'boxNo', 'action', 'note',
+          'deviceId', 'actorUid', 'studentUid', 'createdAt'
+        ]) &&
+        data.id is string && data.id.size() >= 1 && data.id.size() <= 64 &&
+        data.id.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.admissionNo is string && data.admissionNo.size() >= 1 && data.admissionNo.size() <= 40 &&
+        data.admissionNo.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.studentName is string && data.studentName.size() <= 120 &&
+        data.boxNo is string && data.boxNo.size() <= 30 &&
+        data.action in ['IN', 'OUT', 'BLOCKED', 'BAN_ALARM'] &&
+        data.note is string && data.note.size() <= 300 &&
+        data.deviceId is string && data.deviceId.size() <= 64 &&
+        data.actorUid is string && data.actorUid.size() >= 1 && data.actorUid.size() <= 128 &&
+        data.studentUid is string && data.studentUid.size() <= 128 &&
+        data.createdAt is timestamp;
+    }
+
+    // =========================================================================
+    // Collection Security Rules
+    // =========================================================================
+
+    match /settings/config {
+      allow get: if isTeacherOrAdmin();
+      allow create: if isTeacherOrAdmin() && isValidAdminConfig(incoming()) && incoming().updatedAt == request.time;
+      allow update: if isTeacherOrAdmin() && isValidAdminConfig(incoming()) && incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['adminPin', 'updatedBy', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    match /settings/public_schedule {
+      allow get: if isVerifiedUser();
+      allow create: if isTeacherOrAdmin() && isValidPublicSchedule(incoming()) && incoming().updatedAt == request.time;
+      allow update: if isTeacherOrAdmin() && isValidPublicSchedule(incoming()) && incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['allowedStartMinutes', 'allowedEndMinutes', 'collegeName', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    match /teachers/{uid} {
+      allow get: if isValidId(uid) && (isAdmin() || (isVerifiedUser() && request.auth.uid == uid));
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(uid) && isValidTeacherRole(incoming()) &&
+        incoming().uid == uid && incoming().createdAt == request.time;
+      allow update: if isAdmin() && isValidId(uid) && isValidTeacherRole(incoming()) &&
+        incoming().uid == existing().uid && incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'role']);
+      allow delete: if isAdmin() && isValidId(uid);
+    }
+
+    match /students/{admissionNo} {
+      // Zero PII stored here (parent WhatsApp isolated in /student_contacts)
+      allow get: if isVerifiedUser() && isValidId(admissionNo);
+      allow list: if isTeacherOrAdmin();
+      allow create: if isTeacherOrAdmin() && isValidId(admissionNo) && isValidStudent(incoming()) &&
+        incoming().admissionNo == admissionNo &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser() && isValidId(admissionNo) && isValidStudent(incoming()) &&
+        incoming().admissionNo == existing().admissionNo &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          // Tier 1: Teacher / Admin full management
+          isTeacherOrAdmin() ||
+          // Tier 2 Action A: First-time Student Device Binding
+          (
+            existing().boundDeviceId == '' &&
+            existing().boundUid == '' &&
+            incoming().boundDeviceId != '' &&
+            incoming().boundUid == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['boundDeviceId', 'boundDeviceOs', 'boundUid', 'updatedAt'])
+          ) ||
+          // Tier 2 Action B: Bound Student QR Scan Status Update (Server-side Ban Enforced)
+          (
+            existing().boundUid == request.auth.uid &&
+            existing().boundDeviceId != '' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'lastActionAt', 'updatedAt']) &&
+            (
+              incoming().status == 'IN' ||
+              (incoming().status == 'OUT' && !isCurrentlyBanned(existing()))
+            )
+          )
+        );
+      allow delete: if isTeacherOrAdmin() && isValidId(admissionNo);
+    }
+
+    match /student_contacts/{admissionNo} {
+      // Strictly isolated PII (Parent WhatsApp numbers) with atomic parent check
+      allow get: if isTeacherOrAdmin() && isValidId(admissionNo);
+      allow list: if isTeacherOrAdmin();
+      allow create: if isTeacherOrAdmin() && isValidId(admissionNo) && isValidStudentContact(incoming()) &&
+        incoming().admissionNo == admissionNo &&
+        incoming().updatedAt == request.time &&
+        existsAfter(/databases/$(database)/documents/students/$(admissionNo));
+      allow update: if isTeacherOrAdmin() && isValidId(admissionNo) && isValidStudentContact(incoming()) &&
+        incoming().admissionNo == existing().admissionNo &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['parentWhatsapp', 'updatedAt']);
+      allow delete: if isTeacherOrAdmin() && isValidId(admissionNo);
+    }
+
+    match /active_qr/current {
+      allow get: if isVerifiedUser();
+      allow create: if isTeacherOrAdmin() && isValidActiveQr(incoming()) && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser() && isValidActiveQr(incoming()) && incoming().updatedAt == request.time && (
+        // Tier 1: Teacher / Admin rotates, pauses, resumes, or changes mode
+        isTeacherOrAdmin() ||
+        // Tier 2: Bound Student atomically consumes an ACTIVE, unexpired QR token (Terminal lock on USED)
+        (
+          existing().status == 'ACTIVE' &&
+          request.time.toMillis() <= existing().expiresAt &&
+          incoming().status == 'USED' &&
+          incoming().token == existing().token &&
+          incoming().mode == existing().mode &&
+          incoming().expiresAt == existing().expiresAt &&
+          incoming().usedAction in ['IN', 'OUT'] &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'usedByAdmissionNo', 'usedByName', 'usedByBoxNo', 'usedAction', 'usedNote', 'updatedAt'
+          ])
+        )
+      );
+      allow delete: if isTeacherOrAdmin();
+    }
+
+    match /permissions/{permissionId} {
+      allow get: if isTeacherOrAdmin() && isValidId(permissionId);
+      allow list: if isTeacherOrAdmin();
+      allow create: if isTeacherOrAdmin() && isValidId(permissionId) && isValidSpecialPermission(incoming()) &&
+        incoming().id == permissionId &&
+        incoming().grantedByUid == request.auth.uid &&
+        incoming().status == 'ACTIVE' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/students/$(incoming().admissionNo));
+      allow update: if isTeacherOrAdmin() && isValidId(permissionId) && isValidSpecialPermission(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().admissionNo == existing().admissionNo &&
+        incoming().grantedByUid == existing().grantedByUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+      allow delete: if isTeacherOrAdmin() && isValidId(permissionId);
+    }
+
+    match /bans/{banId} {
+      allow get: if isTeacherOrAdmin() && isValidId(banId);
+      allow list: if isTeacherOrAdmin();
+      allow create: if isTeacherOrAdmin() && isValidId(banId) && isValidPhoneBan(incoming()) &&
+        incoming().id == banId &&
+        incoming().bannedByUid == request.auth.uid &&
+        incoming().status == 'ACTIVE' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/students/$(incoming().admissionNo));
+      allow update: if isTeacherOrAdmin() && isValidId(banId) && isValidPhoneBan(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().admissionNo == existing().admissionNo &&
+        incoming().bannedByUid == existing().bannedByUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+      allow delete: if isTeacherOrAdmin() && isValidId(banId);
+    }
+
+    match /ban_alerts/{alertId} {
+      allow get: if isTeacherOrAdmin() && isValidId(alertId);
+      allow list: if isTeacherOrAdmin();
+      allow create: if isVerifiedUser() && isValidId(alertId) && isValidBanAlert(incoming()) &&
+        incoming().id == alertId &&
+        incoming().triggeredByUid == request.auth.uid &&
+        incoming().acknowledged == false &&
+        incoming().createdAt == request.time &&
+        exists(/databases/$(database)/documents/students/$(incoming().admissionNo)) && (
+          isTeacherOrAdmin() ||
+          get(/databases/$(database)/documents/students/$(incoming().admissionNo)).data.boundUid == request.auth.uid
+        );
+      allow update: if isTeacherOrAdmin() && isValidId(alertId) && isValidBanAlert(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().admissionNo == existing().admissionNo &&
+        incoming().triggeredByUid == existing().triggeredByUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['acknowledged']);
+      allow delete: if isTeacherOrAdmin() && isValidId(alertId);
+    }
+
+    match /logs/{logId} {
+      allow get: if isValidId(logId) && (
+        isTeacherOrAdmin() ||
+        (isVerifiedUser() && existing().studentUid == request.auth.uid)
+      );
+      allow list: if isTeacherOrAdmin() ||
+        (isVerifiedUser() && resource.data.studentUid == request.auth.uid);
+      allow create: if isVerifiedUser() && isValidId(logId) && isValidPhoneLog(incoming()) &&
+        incoming().id == logId &&
+        incoming().actorUid == request.auth.uid &&
+        incoming().createdAt == request.time && (
+          isTeacherOrAdmin() ||
+          incoming().studentUid == request.auth.uid
+        );
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(logId);
+    }
+  }
+}
